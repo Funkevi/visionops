@@ -1,0 +1,40 @@
+{{- if .Values.dashboard.enabled }}
+{{- $fullname := include "visionops.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-dashboard
+  labels:
+    {{- include "visionops.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dashboard
+spec:
+  replicas: {{ .Values.dashboard.replicas }}
+  selector:
+    matchLabels: {{- include "visionops.selector" (dict "root" . "component" "dashboard") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "visionops.selector" (dict "root" . "component" "dashboard") | nindent 8 }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: dashboard
+          image: {{ include "visionops.image" (dict "root" . "image" .Values.dashboard.image) }}
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - name: API_UPSTREAM
+              value: {{ printf "%s-api:%v" $fullname .Values.api.port | quote }}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+          resources: {{- toYaml .Values.dashboard.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-dashboard
+  labels: {{- include "visionops.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "visionops.selector" (dict "root" . "component" "dashboard") | nindent 4 }}
+  ports: [{name: http, port: 80, targetPort: http}]
+{{- end }}

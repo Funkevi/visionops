@@ -1,0 +1,20 @@
+# helm install prometheus-adapter prometheus-community/prometheus-adapter \
+#   -n monitoring -f deploy/prometheus-adapter-values.yaml
+#
+# Exposes the API's visionops_feeds_enabled gauge to the HPA as an external
+# metric. Every API replica reports the same value, so take max, not sum.
+prometheus:
+  url: http://prometheus-server.monitoring.svc
+  port: 80
+rules:
+  default: false
+  external:
+    - seriesQuery: 'visionops_feeds_enabled{kubernetes_namespace!=""}'
+      resources:
+        overrides:
+          kubernetes_namespace: {resource: namespace}
+      name:
+        as: visionops_feeds_enabled
+      # app_kubernetes_io_instance is the Helm release name, which the HPA
+      # selector matches as label "release".
+      metricsQuery: 'max by (kubernetes_namespace, release) (label_replace(<<.Series>>{<<.LabelMatchers>>}, "release", "$1", "app_kubernetes_io_instance", "(.*)"))'

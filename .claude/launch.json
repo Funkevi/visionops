@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "devstack",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["tools/devstack.py", "--workers", "1", "--model", ".models/yolov8n.pt", "--open-vocab-model", ".models/yolov8s-worldv2.pt"],
+      "port": 8000
+    }
+  ]
+}

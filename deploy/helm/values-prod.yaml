@@ -1,0 +1,20 @@
+api:
+  replicas: 3
+worker:
+  autoscaling:
+    maxReplicas: 24
+ingress:
+  enabled: true
+  host: visionops.example.com
+  tls:
+    - secretName: visionops-tls
+      hosts: [visionops.example.com]
+# Use managed PostgreSQL/Redis in production.
+postgresql:
+  enabled: false
+externalDatabase:
+  existingSecret: visionops-database   # key DATABASE_URL
+redis:
+  enabled: false
+externalRedis:
+  url: redis://visionops-redis.example.internal:6379/0

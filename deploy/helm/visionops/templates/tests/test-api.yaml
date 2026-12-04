@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "visionops.fullname" . }}-test-api
+  labels: {{- include "visionops.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  containers:
+    - name: smoke
+      image: curlimages/curl:8.11.1
+      command: ["sh", "-ec"]
+      args:
+        - |
+          base=http://{{ include "visionops.fullname" . }}-api:{{ .Values.api.port }}
+          curl -fsS "$base/readyz"
+          curl -fsS "$base/api/overview" | grep -q '"feeds"'
+          curl -fsS "$base/metrics" | grep -q visionops_feeds_enabled
+          echo "smoke test passed"

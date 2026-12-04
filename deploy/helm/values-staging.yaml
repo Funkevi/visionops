@@ -1,0 +1,8 @@
+api:
+  replicas: 1
+worker:
+  autoscaling:
+    maxReplicas: 6
+ingress:
+  enabled: true
+  host: visionops.staging.example.com

@@ -1,0 +1,49 @@
+# Local stack without Kubernetes.
+#   docker compose up --build --scale worker=2
+# Put an .mp4 in ./samples and add a feed with source_url /samples/<file>.mp4
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: visionops
+      POSTGRES_PASSWORD: visionops
+      POSTGRES_DB: visionops
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U visionops"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+  api:
+    build: services/api
+    environment:
+      VISIONOPS_DATABASE_URL: postgresql://visionops:visionops@postgres:5432/visionops
+      VISIONOPS_REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  worker:
+    build: services/worker
+    environment:
+      VISIONOPS_REDIS_URL: redis://redis:6379/0
+    volumes: ["./samples:/samples:ro"]
+    depends_on:
+      redis: {condition: service_healthy}
+
+  dashboard:
+    build: dashboard
+    environment:
+      API_UPSTREAM: api:8000
+    ports: ["8080:8080"]
+    depends_on: [api]
+
+volumes:
+  pgdata:

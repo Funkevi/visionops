@@ -1,0 +1,112 @@
+{{- $fullname := include "visionops.fullname" . }}
+{{- $w := .Values.worker }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-worker
+  labels:
+    {{- include "visionops.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  {{- if not $w.autoscaling.enabled }}
+  replicas: {{ $w.autoscaling.minReplicas }}
+  {{- end }}
+  selector:
+    matchLabels: {{- include "visionops.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  strategy:
+    rollingUpdate: {maxSurge: 25%, maxUnavailable: 0}
+  template:
+    metadata:
+      labels: {{- include "visionops.selector" (dict "root" . "component" "worker") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # On scale-down the worker gets SIGTERM, finishes the frame in flight,
+      # flushes its window and releases its lease so another pod takes over.
+      terminationGracePeriodSeconds: 30
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      {{- with $w.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "visionops.image" (dict "root" . "image" $w.image) }}
+          ports: [{name: metrics, containerPort: 9100}]
+          env:
+            - name: VISIONOPS_REDIS_URL
+              value: {{ include "visionops.redisUrl" . | quote }}
+            - name: VISIONOPS_WORKER_ID
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: VISIONOPS_MODEL_PATH
+              value: {{ $w.model | quote }}
+            - name: VISIONOPS_CONFIDENCE
+              value: {{ $w.confidence | quote }}
+            - name: VISIONOPS_IMGSZ
+              value: {{ $w.imgsz | quote }}
+            - name: VISIONOPS_TRACKING
+              value: {{ $w.tracking | quote }}
+            - name: VISIONOPS_AGGREGATE_INTERVAL_S
+              value: {{ $w.aggregateIntervalSeconds | quote }}
+            - name: VISIONOPS_LEASE_TTL_S
+              value: {{ $w.leaseTtlSeconds | quote }}
+            - name: VISIONOPS_DEVICE
+              value: {{ ternary "0" "cpu" $w.gpu.enabled | quote }}
+          livenessProbe:
+            httpGet: {path: /metrics, port: metrics}
+            periodSeconds: 20
+          resources:
+            {{- $res := deepCopy $w.resources }}
+            {{- if $w.gpu.enabled }}
+            {{- $_ := set $res.limits "nvidia.com/gpu" 1 }}
+            {{- end }}
+            {{- toYaml $res | nindent 12 }}
+{{- if $w.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-worker
+  labels: {{- include "visionops.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}-worker
+  minReplicas: {{ $w.autoscaling.minReplicas }}
+  maxReplicas: {{ $w.autoscaling.maxReplicas }}
+  metrics:
+    {{- if $w.autoscaling.feedMetric }}
+    # replicas = enabled feeds / 1  ->  one worker per feed
+    - type: External
+      external:
+        metric:
+          name: visionops_feeds_enabled
+          selector:
+            matchLabels:
+              release: {{ .Release.Name | quote }}
+        target:
+          type: AverageValue
+          averageValue: "1"
+    {{- end }}
+    # Safety net: add workers if pods run hot (HPA takes the larger answer).
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $w.autoscaling.targetCPUUtilization }}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies: [{type: Pods, value: 4, periodSeconds: 30}]
+    scaleDown:
+      stabilizationWindowSeconds: {{ $w.autoscaling.scaleDownStabilizationSeconds }}
+      policies: [{type: Pods, value: 1, periodSeconds: 60}]
+{{- end }}

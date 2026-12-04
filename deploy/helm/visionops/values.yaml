@@ -1,0 +1,74 @@
+global:
+  imageRegistry: ""        # e.g. registry.example.com/visionops
+  imageTag: ""             # set by CI to the git SHA; falls back to .Chart.AppVersion
+  imagePullSecrets: []
+
+api:
+  image: visionops-api
+  replicas: 2
+  port: 8000
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  retentionDays: 7
+
+worker:
+  image: visionops-worker
+  model: /models/yolov8n.pt
+  confidence: 0.35
+  imgsz: 640
+  tracking: true
+  aggregateIntervalSeconds: 5
+  leaseTtlSeconds: 15
+  # Sized for one feed at ~25 FPS with yolov8n on CPU. Measure with
+  # tools/benchmark.py on your nodes and adjust.
+  resources:
+    requests: {cpu: "2", memory: 1536Mi}
+    limits: {cpu: "3", memory: 3Gi}
+  gpu:
+    enabled: false         # requests nvidia.com/gpu: 1 and runs on device 0
+  nodeSelector: {}
+  tolerations: []
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 24
+    # Primary signal: one worker per enabled feed. Needs prometheus-adapter
+    # exposing visionops_feeds_enabled as an external metric
+    # (deploy/prometheus-adapter-values.yaml). Set false to scale on CPU only.
+    feedMetric: true
+    targetCPUUtilization: 85
+    scaleDownStabilizationSeconds: 120
+
+dashboard:
+  enabled: true
+  image: visionops-dashboard
+  replicas: 1
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+
+ingress:
+  enabled: false
+  className: nginx
+  host: visionops.local
+  tls: []                  # [{secretName: visionops-tls, hosts: [visionops.local]}]
+
+# Database and cache. The bundled ones are single-replica and meant for dev
+# and staging; in production point at managed services instead.
+postgresql:
+  enabled: true
+  image: postgres:16-alpine
+  user: visionops
+  database: visionops
+  password: ""             # generated if empty (and kept across upgrades)
+  storage: 10Gi
+  storageClass: ""
+externalDatabase:
+  existingSecret: ""       # secret with key DATABASE_URL, used when postgresql.enabled=false
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+externalRedis:
+  url: ""                  # used when redis.enabled=false

@@ -1,0 +1,7 @@
+# Tests use a fake detector, so they don't need ultralytics/torch.
+opencv-python-headless
+numpy
+redis>=5
+prometheus-client
+pytest
+fakeredis[lua]

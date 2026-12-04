@@ -1,0 +1,21 @@
+VisionOps is deployed as {{ include "visionops.fullname" . }}.
+
+{{- if .Values.ingress.enabled }}
+Dashboard: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}/
+{{- else }}
+Dashboard: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "visionops.fullname" . }}-dashboard 8080:80
+           then open http://localhost:8080
+{{- end }}
+
+Add a camera:
+  curl -X POST .../api/feeds -H 'content-type: application/json' \
+    -d '{"name":"Gate","source_url":"rtsp://user:pass@camera/stream","classes":["person","car"],"target_fps":25}'
+
+Watch workers scale:
+  kubectl -n {{ .Release.Namespace }} get hpa {{ include "visionops.fullname" . }}-worker -w
+{{- if and .Values.worker.autoscaling.enabled .Values.worker.autoscaling.feedMetric }}
+
+The HPA reads the external metric visionops_feeds_enabled. If `kubectl get hpa`
+shows <unknown> for it, install prometheus-adapter with
+deploy/prometheus-adapter-values.yaml (see README).
+{{- end }}
