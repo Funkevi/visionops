@@ -9,3 +9,5 @@ samples/*
 .env
 deploy/helm/visionops/charts/
 .models/
+
+.claude/

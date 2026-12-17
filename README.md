@@ -1,5 +1,11 @@
 # VisionOps
 
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-Helm%20%2B%20HPA-326CE5?logo=kubernetes&logoColor=white)
+![Jenkins](https://img.shields.io/badge/CI%2FCD-Jenkins-D24939?logo=jenkins&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-33%20passed-2e7d32)
+
 Counts people and vehicles in live camera feeds with YOLOv8. Each feed gets its own worker pod on Kubernetes, and the autoscaler adds or removes workers as cameras are added or removed. Jenkins tests, builds and deploys everything with Helm. Counts go into PostgreSQL and show up live in a Flutter dashboard.
 
 ```mermaid
@@ -44,6 +50,31 @@ flowchart LR
 Workers also publish the latest frame with boxes, labels and track IDs drawn on it, a few times a second. The dashboard shows this as live video.
 
 **Run without Docker.** `python tools/devstack.py --workers 1` runs an in-process Redis-compatible server, the API on an in-memory store, the built dashboard and real workers on one machine. Add a camera with source `0` to use this computer's webcam. Detections are real; only storage is in memory, since there's no PostgreSQL here.
+
+## Verification
+
+Every guarantee described above is covered by an automated test. The suites need no Docker, GPU or model download: Redis is replaced by `fakeredis` (Lua scripts included) and the detector by a fake that returns known boxes.
+
+```
+services/api     18 passed
+services/worker  15 passed
+```
+
+| Guarantee | Proven by |
+|---|---|
+| One owner per feed; only the owner can renew or release; an expired lease is taken over | `test_each_feed_has_one_owner`, `test_only_owner_can_renew_or_release`, `test_expired_lease_can_be_taken_over` |
+| A worker processes a feed and publishes windows; it stays idle when another pod owns the feed and restarts when the config changes | `test_worker_processes_feed_and_publishes_windows`, `test_worker_idles_when_feed_is_owned_elsewhere`, `test_worker_drops_feed_when_its_config_changes` |
+| Low-latency capture keeps only the newest frame | `test_reader_keeps_only_newest_frame` |
+| Counting: peak and mean per window, each track counted once as `entered`, stale tracks forgotten | `test_peak_mean_and_latency`, `test_entered_counts_each_track_once_across_windows`, `test_stale_tracks_are_forgotten`, `test_window_stays_open_until_interval`, `test_empty_window_yields_nothing_and_force_flushes` |
+| No lost data: a window is acked only after the PostgreSQL write; a failed write stays pending for redelivery | `test_ingest_writes_and_acks`, `test_failed_write_leaves_messages_pending`, `test_parse_window_rejects_bad_payloads` |
+| Autoscaling signal is exported for the HPA | `test_metrics_expose_scaling_signal` |
+| Feed registry: create, update, delete and validation are mirrored to Redis for the workers | `test_create_feed_is_mirrored_to_redis_for_workers`, `test_update_changes_version_so_workers_restart`, `test_delete_removes_feed_everywhere`, `test_rejects_invalid_feeds` |
+| Live view: WebSocket sends the last known state, and slow clients drop old updates instead of slowing others | `test_websocket_sends_last_known_state_then_filters`, `test_hub_tails_live_stream`, `test_hub_drops_oldest_for_slow_clients` |
+| Open-vocabulary detection is used only for words outside the 80 COCO classes | `test_open_vocabulary_only_for_unknown_words`, `test_no_classes_means_everything_and_words_are_normalised` |
+| Annotated frames: boxes drawn, image downscaled, stable colour per label, served as JPEG | `test_annotate_draws_boxes_and_downscales`, `test_label_colours_are_stable_and_distinct`, `test_latest_frame_is_served_as_jpeg` |
+| Overview, time series, health and readiness endpoints | `test_overview_joins_registry_leases_heartbeats_and_health`, `test_series_returns_stored_windows`, `test_health_and_ready` |
+
+The same suites run as the first, parallel stage of the `Jenkinsfile`, so nothing reaches staging or production without passing them.
 
 ## Layout
 
